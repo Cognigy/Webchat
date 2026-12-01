@@ -32,6 +32,15 @@ const receiveChunk = (messageId: string, text: string, finishReason?: string) =>
 		},
 	});
 
+// The part of the Webchat instance the tests read: the streamed messages in the store.
+type WebchatWithStore = {
+	store: {
+		getState: () => {
+			messages: { messageHistory: { id?: string; text: string[]; finishReason?: string }[] };
+		};
+	};
+};
+
 const botMessages = () => cy.get("#webchatChatHistory .webchat-message-row.bot");
 
 describe("Progressive rendering of streamed outputs", () => {
@@ -95,6 +104,16 @@ describe("Progressive rendering of streamed outputs", () => {
 		receiveChunk("stream-1", "Part one.");
 		cy.receiveMessage("Interrupting output");
 		receiveChunk("stream-1", " Late part.");
+
+		// Checked before the next output, which would close a reopened stream again.
+		cy.getWebchat().should(webchat => {
+			const { messageHistory } = (webchat as unknown as WebchatWithStore).store.getState()
+				.messages;
+			const stream = messageHistory.find(message => message.id === "stream-1");
+			expect(stream.text.join(""), "late chunk is appended").to.equal("Part one. Late part.");
+			expect(stream.finishReason, "stream stays finished").to.equal("stop");
+		});
+
 		cy.receiveMessage("Final output");
 
 		cy.contains("Interrupting output").should("be.visible");
