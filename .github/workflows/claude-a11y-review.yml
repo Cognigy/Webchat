@@ -138,9 +138,9 @@ jobs:
                   classify_inline_comments: "true"
                   use_sticky_comment: "false"
                   include_comments_by_actor: ${{ steps.pr.outputs.commenters }}
-                  # Headless: a tool that is neither allowed here nor added by
-                  # the action (it adds read-only file tools in this mode) is
-                  # refused. The denies below win over any allow. Bash is denied
+                  # Headless: tools not allowed here are refused, and the
+                  # denies below override any allow, including the ones the
+                  # action adds itself. Bash is denied
                   # so neither the model nor the subagent can call gh or the API
                   # and read comments the filter above removed. github.com is
                   # denied so those comments cannot be fetched from the public
