@@ -138,14 +138,13 @@ jobs:
                   classify_inline_comments: "true"
                   use_sticky_comment: "false"
                   include_comments_by_actor: ${{ steps.pr.outputs.commenters }}
-                  # No permission bypass: in a headless run every tool that is
-                  # not allowed here is refused. The model can read the checkout
-                  # and the diff, start the subagent, fetch w3.org and post
-                  # review comments, nothing else. Bash is denied so neither it
-                  # nor the subagent can call gh or the API and read comments
-                  # the filter above removed. github.com is denied by name
-                  # because WebFetch pre-approves it, and a public PR page shows
-                  # every comment. /proc is denied so the job's credentials
+                  # Headless: a tool that is neither allowed here nor added by
+                  # the action (it adds read-only file tools in this mode) is
+                  # refused. The denies below win over any allow. Bash is denied
+                  # so neither the model nor the subagent can call gh or the API
+                  # and read comments the filter above removed. github.com is
+                  # denied so those comments cannot be fetched from the public
+                  # PR page either. /proc is denied so the job's credentials
                   # cannot be read from the process environment, the runner
                   # temp directory because configure-aws-credentials leaves
                   # the AWS keys in its env files there, and .git because
