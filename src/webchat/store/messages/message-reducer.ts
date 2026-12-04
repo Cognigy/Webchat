@@ -61,6 +61,13 @@ export const clearMessages = () => ({
 });
 export type ClearMessagesAction = ReturnType<typeof clearMessages>;
 
+const FINISH_OPEN_STREAMS = "FINISH_OPEN_STREAMS" as const;
+/** The bot finished its turn (socket "finalPing"): no open stream gets more chunks. */
+export const finishOpenStreamsAction = () => ({
+	type: FINISH_OPEN_STREAMS,
+});
+export type FinishOpenStreamsAction = ReturnType<typeof finishOpenStreamsAction>;
+
 interface CognigyData {
 	_messageId?: string;
 	_finishReason?: string;
@@ -84,7 +91,8 @@ const getFinishReason = (message: IMessage, messageId?: string) => {
  * A streamed message reports "done" only once its finish reason arrives, and progressive
  * rendering holds back every later output until then. A sender that omits the finish
  * chunk (AI Agent v2 does, CGY-51570) would hide the rest of the conversation. When an
- * output that is not part of that stream arrives, the stream is over.
+ * output that is not part of that stream arrives, or the turn ends ("finalPing"), the
+ * stream is over.
  */
 const finishOpenStreams = (
 	messageHistory: MessageState["messageHistory"],
@@ -143,7 +151,8 @@ export const createMessageReducer = (getState: () => { config: ConfigState }) =>
 			| AddMessageAction
 			| AddMessageEventAction
 			| SetMessageAnimatedAction
-			| ClearMessagesAction,
+			| ClearMessagesAction
+			| FinishOpenStreamsAction,
 	) => {
 		switch (action.type) {
 			case "ADD_MESSAGE_EVENT": {
@@ -400,6 +409,14 @@ export const createMessageReducer = (getState: () => { config: ConfigState }) =>
 					visibleOutputMessages: newVisibleOutputMessages,
 					currentlyAnimatingId,
 				};
+			}
+			case FINISH_OPEN_STREAMS: {
+				// Without this, the last stream of a turn stays open until the next output,
+				// and the screen reader announces nothing until then (WCAG 4.1.3).
+				const messageHistory = finishOpenStreams(state.messageHistory);
+				return messageHistory === state.messageHistory
+					? state
+					: { ...state, messageHistory };
 			}
 			case CLEAR_MESSAGES: {
 				return {
