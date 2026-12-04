@@ -61,6 +61,13 @@ export const clearMessages = () => ({
 });
 export type ClearMessagesAction = ReturnType<typeof clearMessages>;
 
+const FINISH_OPEN_STREAMS = "FINISH_OPEN_STREAMS" as const;
+/** The bot finished its turn (socket "finalPing"): no open stream gets more chunks. */
+export const finishOpenStreamsAction = () => ({
+	type: FINISH_OPEN_STREAMS,
+});
+export type FinishOpenStreamsAction = ReturnType<typeof finishOpenStreamsAction>;
+
 interface CognigyData {
 	_messageId?: string;
 	_finishReason?: string;
@@ -75,6 +82,35 @@ const getMessageId = (message: IMessage) => {
 // If there is no messageId, we are not streaming, so the message is always finished and finishReason is "stop"
 const getFinishReason = (message: IMessage, messageId?: string) => {
 	return messageId ? (message.data?._cognigy as CognigyData)?._finishReason : "stop";
+};
+
+/**
+ * Marks streamed bot messages that never got a `_finishReason` as finished, except the
+ * stream `continuingStreamId` belongs to.
+ *
+ * A streamed message reports "done" only once its finish reason arrives, and progressive
+ * rendering holds back every later output until then. A sender that omits the finish
+ * chunk (AI Agent v2 does, CGY-51570) would hide the rest of the conversation. When an
+ * output that is not part of that stream arrives, or the turn ends ("finalPing"), the
+ * stream is over.
+ */
+const finishOpenStreams = (
+	messageHistory: MessageState["messageHistory"],
+	continuingStreamId?: string,
+) => {
+	let changed = false;
+	const history = messageHistory.map(message => {
+		const isOpenStream =
+			(message.source === "bot" || message.source === "engagement") &&
+			"finishReason" in message &&
+			!message.finishReason &&
+			message.id !== continuingStreamId;
+		if (!isOpenStream) return message;
+
+		changed = true;
+		return { ...message, finishReason: "stop" };
+	});
+	return changed ? history : messageHistory;
 };
 
 // Helper to determine if a message is a plugin message
@@ -115,7 +151,8 @@ export const createMessageReducer = (getState: () => { config: ConfigState }) =>
 			| AddMessageAction
 			| AddMessageEventAction
 			| SetMessageAnimatedAction
-			| ClearMessagesAction,
+			| ClearMessagesAction
+			| FinishOpenStreamsAction,
 	) => {
 		switch (action.type) {
 			case "ADD_MESSAGE_EVENT": {
@@ -133,6 +170,16 @@ export const createMessageReducer = (getState: () => { config: ConfigState }) =>
 					getState().config?.settings?.behavior?.progressiveMessageRendering;
 				const isEngagementMessageHidden =
 					getState().config?.settings?.teaserMessage?.showInChat === false;
+
+				// Any output that does not continue an open stream ends it (see finishOpenStreams).
+				if (newMessage.source !== "user") {
+					const messageHistory = finishOpenStreams(
+						state.messageHistory,
+						isOutputCollationEnabled ? getMessageId(newMessage) : undefined,
+					);
+					if (messageHistory !== state.messageHistory)
+						state = { ...state, messageHistory };
+				}
 
 				if (
 					(!isOutputCollationEnabled && !isprogressiveMessageRenderingEnabled) ||
@@ -260,8 +307,9 @@ export const createMessageReducer = (getState: () => { config: ConfigState }) =>
 				const existingMessage = state.messageHistory[messageIndex] as IStreamingMessage;
 				const newMessageHistory = [...state.messageHistory];
 
-				// if there is a finishReason, only add the finishReason to the streaming message
-				if (finishReason) {
+				// A finish-only chunk (no text) just marks the streaming message as finished.
+				// A chunk with text and a finishReason is appended below, so its text is not lost.
+				if (finishReason && !newMessage.text) {
 					newMessageHistory[messageIndex] = {
 						...existingMessage,
 						finishReason,
@@ -295,7 +343,8 @@ export const createMessageReducer = (getState: () => { config: ConfigState }) =>
 					...existingMessage,
 					text: [...existingText, newMessage.text as string],
 					animationState: nextAnimationState,
-					finishReason,
+					// A chunk arriving after finishOpenStreams closed this stream must not reopen it.
+					finishReason: finishReason || existingMessage.finishReason,
 				} as IMessage;
 
 				return {
@@ -360,6 +409,14 @@ export const createMessageReducer = (getState: () => { config: ConfigState }) =>
 					visibleOutputMessages: newVisibleOutputMessages,
 					currentlyAnimatingId,
 				};
+			}
+			case FINISH_OPEN_STREAMS: {
+				// Without this, the last stream of a turn stays open until the next output,
+				// and the screen reader announces nothing until then (WCAG 4.1.3).
+				const messageHistory = finishOpenStreams(state.messageHistory);
+				return messageHistory === state.messageHistory
+					? state
+					: { ...state, messageHistory };
 			}
 			case CLEAR_MESSAGES: {
 				return {

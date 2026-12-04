@@ -1,4 +1,4 @@
-Created on 27-11-2026 at 17:25:43
+Created on 04-12-2026 at 12:13:05
 
 {
   "@babel/code-frame@7.29.7": {
@@ -1053,7 +1053,7 @@ Created on 27-11-2026 at 17:25:43
     "licenseFile": "node_modules/dom-helpers/LICENSE",
     "copyright": "Copyright (c) 2015 Jason Quense"
   },
-  "dompurify@3.4.18": {
+  "dompurify@3.5.0": {
     "licenses": "(MPL-2.0 OR Apache-2.0)",
     "repository": "https://github.com/cure53/DOMPurify",
     "publisher": "Dr.-Ing. Mario Heiderich, Cure53",
@@ -3039,7 +3039,7 @@ Created on 27-11-2026 at 17:25:43
     "licenseFile": "node_modules/wrappy/LICENSE",
     "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors"
   },
-  "ws@8.21.3": {
+  "ws@8.23.1": {
     "licenses": "MIT",
     "repository": "https://github.com/websockets/ws",
     "publisher": "Einar Otto Stangvik",
