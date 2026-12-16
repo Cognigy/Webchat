@@ -15,6 +15,7 @@ import { SocketClient } from "@cognigy/socket-client";
 import { getEventPayload, isEventMessage, isQueueUpdate } from "../../helper/message";
 import { updateQueueData } from "../queue-updates/slice";
 import { IMessageEvent } from "../../../common/interfaces/event";
+import { finishOpenStreamsAction } from "./message-reducer";
 
 const RECEIVE_MESSAGE = "RECEIVE_MESSAGE";
 export const receiveMessage = (message: IMessage, options: Partial<ISendMessageOptions> = {}) => ({
@@ -97,4 +98,7 @@ export const createOutputHandler = (store: Store) => output => {
 
 export const registerMessageHandler = (store: Store, client: SocketClient) => {
 	client.on("output", createOutputHandler(store));
+	// The endpoint sends "finalPing" after all outputs of a turn. A stream still open then
+	// will get no more chunks: close it so it renders and is announced (CGY-51571).
+	client.on("finalPing", () => store.dispatch(finishOpenStreamsAction()));
 };

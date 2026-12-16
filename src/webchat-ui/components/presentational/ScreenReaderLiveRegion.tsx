@@ -36,6 +36,19 @@ interface ScreenReaderLiveRegionProps {
 // order.
 const INTRO_ANNOUNCE_DELAY_MS = 600;
 
+const isStreamingMessage = (message: unknown): message is IStreamingMessage =>
+	message !== null && typeof message === "object" && "animationState" in message;
+
+// The text of a streamed message as the store holds it: one entry per chunk.
+const getStreamText = (message: IStreamingMessage) =>
+	Array.isArray(message.text) ? message.text.join("") : String(message.text ?? "");
+
+/** What was said for a streamed message: the store text it had, and the text announced. */
+interface AnnouncedStream {
+	storeText: string;
+	announcedText: string;
+}
+
 const ScreenReaderLiveRegion: React.FC<ScreenReaderLiveRegionProps> = ({
 	liveContent,
 	intro,
@@ -53,6 +66,10 @@ const ScreenReaderLiveRegion: React.FC<ScreenReaderLiveRegionProps> = ({
 	const messageHistory = useSelector(state => state.messages.messageHistory);
 	const messages = getMessagesListWithoutControlCommands(messageHistory, ["acceptPrivacyPolicy"]);
 	const announcedIdsRef = useRef<Set<string>>(new Set());
+	// Streamed messages already announced. A chunk that arrives after a stream was
+	// closed (a "late chunk", CGY-51571) adds text to an announced message; only that
+	// added text is announced then.
+	const announcedStreamsRef = useRef<Map<string, AnnouncedStream>>(new Map());
 	const isProgressiveRenderingEnabled = useSelector(
 		state => state.config.settings.behavior?.progressiveMessageRendering,
 	);
@@ -90,16 +107,19 @@ const ScreenReaderLiveRegion: React.FC<ScreenReaderLiveRegionProps> = ({
 		if (introPending) return;
 		if (!messages.length) return;
 
+		// An announced streamed message whose text has grown since (late chunk).
+		const hasGrownSinceAnnounced = (message: unknown, id: string) => {
+			if (!isProgressiveRenderingEnabled || !isStreamingMessage(message)) return false;
+			const announced = announcedStreamsRef.current.get(id);
+			return !!announced && getStreamText(message) !== announced.storeText;
+		};
+
 		const unannouncedMessages = messages.filter(msg => {
 			const id = `webchatMessageId-${msg.timestamp}`;
-			return !announcedIdsRef.current.has(id);
+			return !announcedIdsRef.current.has(id) || hasGrownSinceAnnounced(msg, id);
 		});
 
 		if (!unannouncedMessages.length) return;
-
-		const isStreamingMessage = (message: unknown): message is IStreamingMessage => {
-			return message !== null && typeof message === "object" && "animationState" in message;
-		};
 
 		const timeout = setTimeout(() => {
 			// Scan for the first unannounced message that is currently announceable.
@@ -116,6 +136,12 @@ const ScreenReaderLiveRegion: React.FC<ScreenReaderLiveRegionProps> = ({
 					(candidate.animationState === "start" ||
 						candidate.animationState === "animating");
 				if (isStreaming) return;
+
+				if (announcedIdsRef.current.has(id)) {
+					// Announced before, and a late chunk added text: announce only that text.
+					if (announceAddedStreamText(candidate as IStreamingMessage, id)) return;
+					continue;
+				}
 
 				// Event status pills announce themselves via aria-live="assertive".
 				// Mark handled and continue; they must not block later real messages.
@@ -144,15 +170,44 @@ const ScreenReaderLiveRegion: React.FC<ScreenReaderLiveRegionProps> = ({
 				// Rendered: announce exactly one message per effect run.
 				// Fall back to "A new message" for rendered-but-textless nodes.
 				announcedIdsRef.current.add(id);
-				// chat-components live text is HTML (decode it once); DOM text is
-				// plain (never decode it, or "&region" would be read as "®ion").
-				const text = liveText
-					? htmlToAnnouncementText(liveText)
-					: cleanUpText(domText || "A new message");
+				const text = getAnnouncementText(liveText, domText);
+				if (isProgressiveRenderingEnabled && isStreamingMessage(candidate)) {
+					announcedStreamsRef.current.set(id, {
+						storeText: getStreamText(candidate),
+						announcedText: text,
+					});
+				}
 				setLiveMessage({ id, text });
 				return;
 			}
 		}, 100);
+
+		// chat-components live text is HTML (decode it once); DOM text is
+		// plain (never decode it, or "&region" would be read as "®ion").
+		function getAnnouncementText(liveText: string | undefined, domText: string | null) {
+			return liveText
+				? htmlToAnnouncementText(liveText)
+				: cleanUpText(domText || "A new message");
+		}
+
+		// Returns false when the added chunk changed nothing a screen reader would say.
+		function announceAddedStreamText(message: IStreamingMessage, id: string) {
+			const previous = announcedStreamsRef.current.get(id) as AnnouncedStream;
+			const liveText = liveContent[id];
+			const text = getAnnouncementText(liveText, liveText ? null : getTextFromDOM(id));
+			announcedStreamsRef.current.set(id, {
+				storeText: getStreamText(message),
+				announcedText: text,
+			});
+			// Normally the new text starts with what was said; if markup changed it, say it all.
+			const addedText = text.startsWith(previous.announcedText)
+				? text.slice(previous.announcedText.length).trim()
+				: text;
+			if (!addedText) return false;
+			// A new id per announcement, so the region replaces its node and the screen reader speaks it.
+			setLiveMessage({ id: `${id}-${text.length}`, text: addedText });
+			return true;
+		}
 
 		return () => clearTimeout(timeout);
 	}, [messages, liveContent, isProgressiveRenderingEnabled, introPending]);
