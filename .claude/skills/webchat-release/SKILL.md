@@ -62,7 +62,7 @@ npm run build && npm run test:dom-compat:install-baseline && npm run test:dom-co
 
 Then push the branch, open the PR, get it merged, and **`git push origin v0.NN.0`**.
 
-**Critical difference from Webchat: chat-components publishes straight to `latest`.** Its `release.yml` (on `v*` tag) creates a _real_ GitHub release — not a draft — and `publish.yml` (on `release: published`) runs a bare `npm publish` with **no `--tag pre-release`**. So pushing the tag ships to every consumer of `latest` (Webchat, Cognigy.AI Interaction Panel, …) with no QA staging window. There is no undo. **Confirm with the user before pushing that tag**, and call out any behavior change the release carries.
+**Critical difference from Webchat: chat-components publishes straight to `latest`.** Its `release.yml` (on `v*` tag) creates a _real_ GitHub release — not a draft — and `publish.yml`, started with `gh workflow run publish.yml --repo Cognigy/chat-components --ref main -f tag=v0.NN.0`, runs a bare `npm publish` with **no `--tag pre-release`**. So starting that workflow ships to every consumer of `latest` (Webchat, Cognigy.AI Interaction Panel, …) with no QA staging window. There is no undo. **Confirm with the user before starting it**, and call out any behavior change the release carries.
 
 Watch it land, then confirm npm actually has it before touching Webchat:
 
@@ -70,15 +70,6 @@ Watch it land, then confirm npm actually has it before touching Webchat:
 gh run list --repo Cognigy/chat-components --limit 5
 npm view @cognigy/chat-components version    # must show 0.NN.0 before step 1
 ```
-
-**Known failure: the tag push creates no release.** `release.yml` authenticates with a hand-managed `RELEASE_ACTION_TOKEN` PAT, and when it expires the run fails with `##[error]Bad credentials` — the tag exists, but no GitHub release is created, so `publish.yml` (on `release: published`) never fires and **nothing reaches npm**. Silent unless you check, because the tag push itself succeeds. Diagnose and unblock:
-
-```bash
-gh run view <run-id> --repo Cognigy/chat-components --log-failed | grep -iE 'bad credentials|error'
-gh release create v0.NN.0 --repo Cognigy/chat-components --title "v0.NN.0" --generate-notes --verify-tag
-```
-
-That manual create is equivalent to what the workflow does (non-draft, non-prerelease, generated notes) and fires `publish.yml` normally. It unblocks the release but does **not** fix the cause — the secret needs rotating by a repo admin, or every future release fails the same way. Note the trap if someone proposes switching to `GITHUB_TOKEN`: releases created by `GITHUB_TOKEN` don't trigger other workflows, so `publish.yml` would stop firing entirely.
 
 **This blocks the Webchat release.** `npm install` in Webchat can only resolve `0.NN.0` once it's live on npm, so the Webchat half waits on the upstream PR being merged and published — a human-gated step in another repo. Don't try to route around it with a `file:`/tarball dependency; that is not shippable.
 
@@ -212,7 +203,7 @@ gh release edit v3.NN.0 --repo Cognigy/Webchat --notes-file notes.md
 
 ## 8. Publish as a pre-release, then the post-release checklist
 
-Publishing is the point of no return — `.github/workflows/publish.yml` (named **"Publish to NPM (with pre-release tag)"**, so `gh run list --workflow Publish` won't match it) runs `on: release: published` and does `npm publish --tag pre-release`, so the version lands on npm under the **`pre-release`** dist-tag (never `latest` automatically). **Confirm with the user before publishing.** When publishing, **check "Set as a pre-release"** on the GitHub release — or `gh release edit v3.NN.0 --draft=false --prerelease`. Afterwards confirm `npm view @cognigy/webchat dist-tags` shows `latest` still on the _previous_ version and `pre-release` on the new one.
+Publishing is the point of no return — `.github/workflows/publish.yml` (named **"Publish to NPM (with pre-release tag)"**, so `gh run list --workflow Publish` won't match it) is started by hand on `main` with the release tag and does `npm publish --tag pre-release`, so the version lands on npm under the **`pre-release`** dist-tag (never `latest` automatically). It runs in the `npm` environment, which only accepts `main`, and refuses a tag that is not on `main`. **Confirm with the user before publishing.** When publishing, **check "Set as a pre-release"** on the GitHub release — or `gh release edit v3.NN.0 --draft=false --prerelease`. Then publish to npm with `gh workflow run publish.yml --repo Cognigy/Webchat --ref main -f tag=v3.NN.0`. Afterwards confirm `npm view @cognigy/webchat dist-tags` shows `latest` still on the _previous_ version and `pre-release` on the new one.
 
 The checklist splits into what happens **now** and what genuinely waits for QA — the two are independent, and conflating them is what strands the demo-webchat bump (§8b).
 
@@ -275,7 +266,7 @@ Run the **Promote Release to Latest** workflow (`promote-to-latest.yml`) — Act
 ## Quick reference — gotchas
 
 - **Check upstream for unreleased work first** (§0a) — compare chat-components `main` to its latest `v*` tag, not npm to `package.json`; equal versions hide merged-but-unreleased PRs. If work is owed, release chat-components first and wait for it on npm.
-- **chat-components publishes straight to `latest`** — no draft, no `pre-release` dist-tag, no QA window. Pushing its `v*` tag ships to all consumers. Confirm before pushing it.
+- **chat-components publishes straight to `latest`** — no draft, no `pre-release` dist-tag, no QA window. Running its `publish.yml` ships to all consumers. Confirm before starting it.
 - `npm install` after editing `package.json`, never `npm ci` (lockfile mismatch).
 - Regenerate `OSS_LICENSES.txt` **after** `npm version`, or the self-ref version is stale (Copilot will flag it).
 - `tsc:check` is not a gate; the gates are build, `lint:a11y` (Accessibility lint), **Format Check** (`prettier:check`), and Cypress E2E.
@@ -283,5 +274,5 @@ Run the **Promote Release to Latest** workflow (`promote-to-latest.yml`) — Act
 - Dependency bumps break E2E specs that pin chat-components output; decide intended-vs-regression, fix upstream if it's a real regression.
 - Squash merges orphan the `npm version` tag — re-point `v3.NN.0` to the `main` squash commit before pushing it.
 - Changelog range is between `Release/*` commits on `main`, not between `vX.Y.Z` tags.
-- Pushing the tag → draft release. Publishing the release → npm `pre-release` dist-tag. The **Promote Release to Latest** workflow (manual dispatch) → npm `latest` (and drops `pre-release`). Editing the release in the UI does not touch npm.
+- Pushing the tag → draft release. Running `publish.yml` on `main` with the tag → npm `pre-release` dist-tag. The **Promote Release to Latest** workflow (manual dispatch) → npm `latest` (and drops `pre-release`). Editing the release in the UI does not touch npm.
 - The demo-webchat bump in `Cognigy/cognigy` is **not** gated on promotion to `latest` — do it right after publishing, so QA can exercise the pre-release during the promotion window (§8b).

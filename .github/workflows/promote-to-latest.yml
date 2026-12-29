@@ -9,11 +9,13 @@ on:
                 type: string
 
 permissions:
+    id-token: write # Required for npm trusted publishing (OIDC)
     contents: write
 
 jobs:
     promote-to-latest:
         runs-on: ubuntu-latest
+        environment: npm
         env:
             FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
         steps:
@@ -21,12 +23,14 @@ jobs:
               uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
               with:
                   node-version: 24.x
+                  check-latest: true
                   registry-url: https://registry.npmjs.org/
 
             - name: Extract version from tag
               id: extract-version
+              env:
+                  TAG_NAME: ${{ inputs.release_tag }}
               run: |
-                  TAG_NAME="${{ github.event.inputs.release_tag }}"
 
                   # Validate tag format: must be vX.Y.Z or X.Y.Z (semver) with optional prerelease suffix
                   if ! [[ "$TAG_NAME" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
@@ -90,12 +94,7 @@ jobs:
                   gh release edit "${{ steps.extract-version.outputs.tag }}" -R "${{ github.repository }}" --latest
                   echo "✅ GitHub release marked as latest!"
 
-            # NPM_TOKEN is a granular access token that expires every 90 days.
-            # Rotate it at https://www.npmjs.com/settings/tokens and update the
-            # repository secret at https://github.com/Cognigy/Webchat/settings/secrets/actions
             - name: Mark npm package as latest
-              env:
-                  NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
               run: |
                   VERSION="${{ steps.extract-version.outputs.version }}"
                   echo "🚀 Marking @cognigy/webchat@$VERSION as latest on npm..."
