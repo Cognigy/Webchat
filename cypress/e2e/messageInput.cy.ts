@@ -158,6 +158,48 @@ describe("Webchat Message Input", () => {
 			cy.get(".webchat-input-message-input").should("not.be.focused");
 		});
 
+		// The deferred autofocus (BaseInput.componentDidMount) repeats the focus
+		// 200ms after the input mounts. Timers are frozen so that focus moves
+		// inside that window on every run, not only on a fast or busy machine.
+		it("the initial autofocus timer leaves focus alone when it has moved to another control meanwhile", () => {
+			cy.visitWebchat().initMockWebchat({
+				settings: {
+					homeScreen: { enabled: false },
+					fileStorageSettings: { enabled: true },
+				},
+			});
+			cy.clock(Date.now(), ["setTimeout", "clearTimeout"]);
+			cy.openWebchat().startConversation();
+			cy.get(".webchat-input-message-input").should("be.focused");
+
+			cy.get("#webchatInputMessageAttachFileButton").focus();
+			cy.tick(300);
+			cy.focused().should("have.id", "webchatInputMessageAttachFileButton");
+		});
+
+		it("the initial autofocus timer still focuses the input when focus was dropped to the body", () => {
+			cy.visitWebchat().initMockWebchat({ settings: { homeScreen: { enabled: false } } });
+			cy.clock(Date.now(), ["setTimeout", "clearTimeout"]);
+			cy.openWebchat().startConversation();
+			cy.get(".webchat-input-message-input").should("be.focused").blur();
+			cy.get(".webchat-input-message-input").should("not.be.focused");
+
+			cy.tick(300);
+			cy.get(".webchat-input-message-input").should("be.focused");
+		});
+
+		it("a click on a non-focusable area cancels the initial autofocus timer", () => {
+			cy.visitWebchat().initMockWebchat({ settings: { homeScreen: { enabled: false } } });
+			cy.clock(Date.now(), ["setTimeout", "clearTimeout"]);
+			cy.openWebchat().startConversation();
+			cy.get(".webchat-input-message-input").should("be.focused");
+
+			cy.get("body").click("topLeft");
+			cy.get(".webchat-input-message-input").should("not.be.focused");
+			cy.tick(300);
+			cy.get(".webchat-input-message-input").should("not.be.focused");
+		});
+
 		itChromiumOnly(
 			"persistent menu opened and closed with the keyboard keeps focus on the toggle (CGY-39786)",
 			() => {

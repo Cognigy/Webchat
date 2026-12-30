@@ -68,6 +68,7 @@ export function ChatScroller({
 	const outerRef = useRef<HTMLDivElement>(null);
 
 	const [isChatLogFocused, setIsChatLogFocused] = useState(false);
+	const [isChatLogOverflowing, setIsChatLogOverflowing] = useState(false);
 
 	const [userScrolledToBottom, setUserScrolledToBottom] = useState(false);
 
@@ -142,13 +143,24 @@ export function ChatScroller({
 		}
 	};
 
-	// Find if the chat log is overflowing to allow for focus (for keyboard users to scroll)
-	const isChatLogOverflowing = () => {
-		if (!outerRef.current || !innerRef.current) return false;
-		const outerHeight = outerRef.current.clientHeight;
-		const innerHeight = innerRef.current.scrollHeight;
-		return innerHeight > outerHeight;
-	};
+	// A chat log that overflows must be focusable, so keyboard users can scroll it.
+	// Measured by an observer, not during render: a render still sees the DOM from
+	// before its own commit, so the message that causes the overflow would leave the
+	// log out of the tab order until something else re-renders it. Observing the
+	// content also covers growth without a render, e.g. an image that finishes loading.
+	useEffect(() => {
+		const outer = outerRef.current;
+		const inner = innerRef.current;
+		if (!outer || !inner) return;
+
+		const resizeObserver = new ResizeObserver(() => {
+			setIsChatLogOverflowing(outer.scrollHeight > outer.clientHeight);
+		});
+		resizeObserver.observe(outer);
+		resizeObserver.observe(inner);
+
+		return () => resizeObserver.disconnect();
+	}, []);
 
 	return (
 		<ChatLogWrapper ref={outerRef} {...restProps} showFocusOutline={isChatLogFocused}>
@@ -156,7 +168,7 @@ export function ChatScroller({
 				ref={innerRef}
 				id="webchatChatHistoryWrapperLiveLogPanel"
 				role="region"
-				tabIndex={isChatLogOverflowing() ? 0 : -1}
+				tabIndex={isChatLogOverflowing ? 0 : -1}
 				aria-labelledby="webchatChatHistoryHeading"
 				onFocus={handleFocus}
 				onBlur={handleBlur}
