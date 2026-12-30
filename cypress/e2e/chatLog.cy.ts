@@ -14,6 +14,19 @@ describe("Chat Log", () => {
 		});
 	});
 
+	// A log that overflows and is scrolled to the bottom right away (what the
+	// auto-scroll does) stays "at bottom", so nothing re-renders it. The tab stop
+	// has to follow the size of the content, not the last render.
+	it("chat log region becomes focusable when it overflows while staying scrolled to the bottom", () => {
+		cy.get("#webchatChatHistoryWrapperLiveLogPanel").should("have.attr", "tabindex", -1);
+		cy.get("#webchatChatHistoryWrapperLiveLogPanel").then($log => {
+			const scroller = $log[0].parentElement as HTMLElement;
+			($log[0].firstElementChild as HTMLElement).style.minHeight = "2000px";
+			scroller.scrollTop = scroller.scrollHeight;
+		});
+		cy.get("#webchatChatHistoryWrapperLiveLogPanel").should("have.attr", "tabindex", 0);
+	});
+
 	it("chat log region does not contain branding", () => {
 		cy.get("#webchatChatHistoryWrapperLiveLogPanel").should("not.contain", "Powered by");
 	});
