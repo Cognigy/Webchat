@@ -234,7 +234,8 @@ export class BaseInput extends React.PureComponent<IBaseInputProps, IBaseInputSt
 	/**
 	 * The deferred autofocus armed in componentDidMount. Cancelled when the
 	 * user operates the persistent menu before it fires — otherwise it would
-	 * pull focus off the toggle onto the remounted textarea — and on unmount.
+	 * pull focus off the toggle onto the remounted textarea — on any
+	 * pointerdown, and on unmount.
 	 */
 	private autofocusTimeout: ReturnType<typeof setTimeout> | null = null;
 	menuRef = React.createRef<HTMLDivElement>();
@@ -289,8 +290,11 @@ export class BaseInput extends React.PureComponent<IBaseInputProps, IBaseInputSt
 		// Where focus is once the textarea's own `autoFocus` has been applied
 		// (children commit before this hook runs).
 		const focusedOnMount = document.activeElement;
+		// A click on a non-focusable area (e.g. to select message text) drops
+		// focus to <body>, which the check below cannot tell from lost focus.
+		document.addEventListener("pointerdown", this.clearAutofocusTimeout, true);
 		this.autofocusTimeout = setTimeout(() => {
-			this.autofocusTimeout = null;
+			this.clearAutofocusTimeout();
 			if (this.props.config.settings.widgetSettings.disableInputAutofocus) return;
 
 			// Focus that moved since the mount was put there on purpose — by the
@@ -384,12 +388,13 @@ export class BaseInput extends React.PureComponent<IBaseInputProps, IBaseInputSt
 		}
 	}
 
-	private clearAutofocusTimeout() {
+	private clearAutofocusTimeout = () => {
 		if (this.autofocusTimeout) {
 			clearTimeout(this.autofocusTimeout);
 			this.autofocusTimeout = null;
 		}
-	}
+		document.removeEventListener("pointerdown", this.clearAutofocusTimeout, true);
+	};
 
 	private clearSpeechTimeout() {
 		if (this.speechTimeout) {

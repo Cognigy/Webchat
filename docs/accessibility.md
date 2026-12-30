@@ -118,7 +118,11 @@ Opening or closing the persistent menu with its toggle button does not move focu
 
 ### Message input autofocus
 
-The message textarea takes focus through `autoFocus` when the input first mounts, and `BaseInput.componentDidMount` repeats that 200 ms later for the cases where the first attempt did not hold. The repeat is a fallback, not a claim on focus: it does nothing when focus has moved to another element since the mount (an attachment's remove button handing focus to its neighbour, a dialog returning focus to its opener, the user pressing Tab) or while a dialog is open in the widget. Otherwise the late jump would send the user's next key press to the message input (SC 2.4.3, 3.2.1). It still focuses the input when focus was dropped to `<body>` or is stuck in an `inert` subtree.
+The message textarea takes focus through `autoFocus` when the input first mounts, and `BaseInput.componentDidMount` repeats that 200 ms later for the cases where the first attempt did not hold. The repeat is a fallback, not a claim on focus: it does nothing when focus has moved to another element since the mount (an attachment's remove button handing focus to its neighbour, a dialog returning focus to its opener, the user pressing Tab) or while a dialog is open in the widget, and a `pointerdown` anywhere cancels it (a click on message text drops focus to `<body>`, which looks the same as lost focus). Otherwise the late jump would send the user's next key press to the message input (SC 2.4.3, 3.2.1). It still focuses the input when focus was dropped to `<body>` or is stuck in an `inert` subtree.
+
+### Chat log tab stop (`ChatScroller`, SC 2.1.1)
+
+The log region (`#webchatChatHistoryWrapperLiveLogPanel`) is a tab stop only while the log overflows, so keyboard users can scroll it. A `ResizeObserver` measures the overflow. Do not compute it during render: a render sees the DOM from before its own commit, so the message that causes the overflow would leave the log at `tabindex="-1"` until something else re-renders it.
 
 ### Pattern: pausable launcher animation (`IconAnimationPauseButton`, CGY-39786)
 

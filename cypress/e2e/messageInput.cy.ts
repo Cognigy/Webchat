@@ -188,6 +188,18 @@ describe("Webchat Message Input", () => {
 			cy.get(".webchat-input-message-input").should("be.focused");
 		});
 
+		it("a click on a non-focusable area cancels the initial autofocus timer", () => {
+			cy.visitWebchat().initMockWebchat({ settings: { homeScreen: { enabled: false } } });
+			cy.clock(Date.now(), ["setTimeout", "clearTimeout"]);
+			cy.openWebchat().startConversation();
+			cy.get(".webchat-input-message-input").should("be.focused");
+
+			cy.get("body").click("topLeft");
+			cy.get(".webchat-input-message-input").should("not.be.focused");
+			cy.tick(300);
+			cy.get(".webchat-input-message-input").should("not.be.focused");
+		});
+
 		itChromiumOnly(
 			"persistent menu opened and closed with the keyboard keeps focus on the toggle (CGY-39786)",
 			() => {

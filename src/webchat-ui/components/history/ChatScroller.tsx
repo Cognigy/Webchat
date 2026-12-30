@@ -154,7 +154,7 @@ export function ChatScroller({
 		if (!outer || !inner) return;
 
 		const resizeObserver = new ResizeObserver(() => {
-			setIsChatLogOverflowing(inner.scrollHeight > outer.clientHeight);
+			setIsChatLogOverflowing(outer.scrollHeight > outer.clientHeight);
 		});
 		resizeObserver.observe(outer);
 		resizeObserver.observe(inner);
