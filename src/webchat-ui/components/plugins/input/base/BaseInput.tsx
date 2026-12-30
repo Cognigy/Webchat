@@ -286,8 +286,27 @@ export class BaseInput extends React.PureComponent<IBaseInputProps, IBaseInputSt
 		window.WebChatInputTextCallback = (text: string) => {
 			this.setState({ text });
 		};
+		// Where focus is once the textarea's own `autoFocus` has been applied
+		// (children commit before this hook runs).
+		const focusedOnMount = document.activeElement;
 		this.autofocusTimeout = setTimeout(() => {
 			this.autofocusTimeout = null;
+			if (this.props.config.settings.widgetSettings.disableInputAutofocus) return;
+
+			// Focus that moved since the mount was put there on purpose — by the
+			// user, or by a control handing it on (removing an attachment, a
+			// dialog returning it to its opener). Pulling it onto the input would
+			// redirect the user's next key press (SC 2.4.3, 3.2.1). Focus dropped
+			// to <body>, or stuck in an inert subtree, is nobody's choice, so the
+			// input still takes it then.
+			const active = document.activeElement;
+			const hasFocusMoved =
+				!!active &&
+				active !== document.body &&
+				active !== focusedOnMount &&
+				!active.closest("[inert]");
+			if (hasFocusMoved) return;
+
 			// Don't pull focus away from a modal dialog the widget has opened in
 			// the meantime (date picker, xApp overlay, Modal). Scoped to the
 			// widget root: a dialog elsewhere on the host page (cookie banner, a
@@ -298,9 +317,7 @@ export class BaseInput extends React.PureComponent<IBaseInputProps, IBaseInputSt
 			);
 
 			if (hasOpenDialog) return;
-			if (!this.props.config.settings.widgetSettings.disableInputAutofocus) {
-				this.inputRef.current?.focus?.();
-			}
+			this.inputRef.current?.focus?.();
 		}, 200);
 	}
 
