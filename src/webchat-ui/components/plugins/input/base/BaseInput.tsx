@@ -388,7 +388,7 @@ export class BaseInput extends React.PureComponent<IBaseInputProps, IBaseInputSt
 		}
 	}
 
-	private clearAutofocusTimeout = () => {
+	private readonly clearAutofocusTimeout = () => {
 		if (this.autofocusTimeout) {
 			clearTimeout(this.autofocusTimeout);
 			this.autofocusTimeout = null;
